@@ -57,6 +57,17 @@ class TestPublicIPDetection(unittest.TestCase):
 
 class TestSecurityGroupRetrieval(unittest.TestCase):
 
+    def setUp(self):
+        config_patcher = patch(
+            "src.update_security_group.load_config",
+            return_value={
+                "aws_region": "ap-south-2",
+                "security_group_id": "sg-test123"
+            }
+        )
+        config_patcher.start()
+        self.addCleanup(config_patcher.stop)
+
     @patch("src.update_security_group.get_ec2_client")
     def test_get_security_group_success(self, mock_get_ec2_client):
 
