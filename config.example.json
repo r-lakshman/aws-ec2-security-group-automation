@@ -1,0 +1,4 @@
+{
+    "aws_region": "ap-south-2",
+    "security_group_id": "YOUR_SECURITY_GROUP_ID"
+}
