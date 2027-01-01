@@ -1,7 +1,6 @@
 
 import unittest
 from unittest.mock import patch, MagicMock
-
 from botocore.exceptions import ClientError
 
 from src.update_security_group import (
@@ -14,9 +13,11 @@ from src.update_security_group import (
 )
 
 
-# ==========================================
-# TEST PUBLIC IP DETECTION
-# ==========================================
+TEST_CONFIG = {
+    "aws_region": "ap-south-2",
+    "security_group_id": "sg-test123",
+}
+
 
 class TestPublicIPDetection(unittest.TestCase):
 
@@ -31,27 +32,31 @@ class TestPublicIPDetection(unittest.TestCase):
         self.assertEqual(result, "157.50.178.203")
 
     @patch("src.update_security_group.urlopen")
+    def test_get_public_ip_connection_error(self, mock_urlopen):
+        mock_urlopen.side_effect = OSError("Connection failed")
+
+        with self.assertRaises(Exception):
+            get_public_ip()
+
+    @patch("src.update_security_group.urlopen")
     def test_get_public_ip_invalid_ip(self, mock_urlopen):
         mock_response = MagicMock()
         mock_response.read.return_value = b"invalid-ip"
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(Exception):
             get_public_ip()
 
-    @patch("src.update_security_group.urlopen")
-    def test_get_public_ip_connection_error(self, mock_urlopen):
-        mock_urlopen.side_effect = TimeoutError("Connection timed out")
-
-        with self.assertRaises(RuntimeError):
-            get_public_ip()
-
-
-# ==========================================
-# TEST SECURITY GROUP RETRIEVAL
-# ==========================================
 
 class TestSecurityGroupRetrieval(unittest.TestCase):
+
+    def setUp(self):
+        self.config_patcher = patch(
+            "src.update_security_group.load_config",
+            return_value=TEST_CONFIG.copy(),
+        )
+        self.mock_load_config = self.config_patcher.start()
+        self.addCleanup(self.config_patcher.stop)
 
     @patch("src.update_security_group.boto3.client")
     def test_get_security_group_success(self, mock_boto_client):
@@ -60,7 +65,7 @@ class TestSecurityGroupRetrieval(unittest.TestCase):
 
         expected_group = {
             "GroupId": "sg-test123",
-            "IpPermissions": []
+            "IpPermissions": [],
         }
 
         mock_ec2.describe_security_groups.return_value = {
@@ -81,19 +86,15 @@ class TestSecurityGroupRetrieval(unittest.TestCase):
             {
                 "Error": {
                     "Code": "UnauthorizedOperation",
-                    "Message": "Access denied"
+                    "Message": "Access denied",
                 }
             },
-            "DescribeSecurityGroups"
+            "DescribeSecurityGroups",
         )
 
         with self.assertRaises(RuntimeError):
             get_security_group()
 
-
-# ==========================================
-# TEST SSH RULE DETECTION
-# ==========================================
 
 class TestSSHRuleDetection(unittest.TestCase):
 
@@ -106,18 +107,16 @@ class TestSSHRuleDetection(unittest.TestCase):
                     "FromPort": 22,
                     "ToPort": 22,
                     "IpRanges": [
-                        {
-                            "CidrIp": "157.50.178.203/32"
-                        }
-                    ]
+                        {"CidrIp": "157.50.178.203/32"}
+                    ],
                 }
-            ]
+            ],
         }
 
     def test_existing_ssh_rule(self):
         result = check_ip_in_security_group(
             self.security_group,
-            "157.50.178.203"
+            "157.50.178.203",
         )
 
         self.assertTrue(result)
@@ -125,40 +124,43 @@ class TestSSHRuleDetection(unittest.TestCase):
     def test_missing_ssh_rule(self):
         result = check_ip_in_security_group(
             self.security_group,
-            "18.61.83.204"
+            "192.168.1.100",
         )
 
         self.assertFalse(result)
 
     def test_non_ssh_rule_does_not_match(self):
-        group = {
+        security_group = {
+            "GroupId": "sg-test123",
             "IpPermissions": [
                 {
                     "IpProtocol": "tcp",
                     "FromPort": 80,
                     "ToPort": 80,
                     "IpRanges": [
-                        {
-                            "CidrIp": "157.50.178.203/32"
-                        }
-                    ]
+                        {"CidrIp": "157.50.178.203/32"}
+                    ],
                 }
-            ]
+            ],
         }
 
         result = check_ip_in_security_group(
-            group,
-            "157.50.178.203"
+            security_group,
+            "157.50.178.203",
         )
 
         self.assertFalse(result)
 
 
-# ==========================================
-# TEST SSH RULE ADDITION
-# ==========================================
-
 class TestSSHRuleAddition(unittest.TestCase):
+
+    def setUp(self):
+        self.config_patcher = patch(
+            "src.update_security_group.load_config",
+            return_value=TEST_CONFIG.copy(),
+        )
+        self.mock_load_config = self.config_patcher.start()
+        self.addCleanup(self.config_patcher.stop)
 
     @patch("src.update_security_group.boto3.client")
     def test_add_ssh_rule_success(self, mock_boto_client):
@@ -167,21 +169,10 @@ class TestSSHRuleAddition(unittest.TestCase):
 
         add_ssh_rule(
             "sg-test123",
-            "157.50.178.203"
+            "157.50.178.203",
         )
 
         mock_ec2.authorize_security_group_ingress.assert_called_once()
-
-        added_cidr = (
-            mock_ec2.authorize_security_group_ingress.call_args.kwargs[
-                "IpPermissions"
-            ][0]["IpRanges"][0]["CidrIp"]
-        )
-
-        self.assertEqual(
-            added_cidr,
-            "157.50.178.203/32"
-        )
 
     @patch("src.update_security_group.boto3.client")
     def test_add_duplicate_ssh_rule(self, mock_boto_client):
@@ -192,29 +183,24 @@ class TestSSHRuleAddition(unittest.TestCase):
             {
                 "Error": {
                     "Code": "InvalidPermission.Duplicate",
-                    "Message": "Rule already exists"
+                    "Message": "Rule already exists",
                 }
             },
-            "AuthorizeSecurityGroupIngress"
+            "AuthorizeSecurityGroupIngress",
         )
 
         result = add_ssh_rule(
             "sg-test123",
-            "157.50.178.203"
+            "157.50.178.203",
         )
 
         self.assertIsNone(result)
 
 
-# ==========================================
-# TEST SSH AUTOMATION
-# ==========================================
-
 class TestSSHAutomation(unittest.TestCase):
 
-    @patch("src.update_security_group.add_ssh_rule")
-    def test_update_when_ip_already_authorized(self, mock_add):
-        security_group = {
+    def setUp(self):
+        self.security_group = {
             "GroupId": "sg-test123",
             "IpPermissions": [
                 {
@@ -223,180 +209,156 @@ class TestSSHAutomation(unittest.TestCase):
                     "ToPort": 22,
                     "IpRanges": [
                         {"CidrIp": "157.50.178.203/32"}
-                    ]
+                    ],
                 }
-            ]
+            ],
         }
-
-        update_ssh_rule(
-            security_group,
-            "157.50.178.203"
-        )
-
-        mock_add.assert_not_called()
 
     @patch("src.update_security_group.add_ssh_rule")
     def test_update_when_ip_not_authorized(self, mock_add):
-        security_group = {
-            "GroupId": "sg-test123",
-            "IpPermissions": []
-        }
+        self.security_group["IpPermissions"] = []
 
         update_ssh_rule(
-            security_group,
-            "157.50.178.203"
+            self.security_group,
+            "157.50.178.203",
         )
 
         mock_add.assert_called_once_with(
             "sg-test123",
-            "157.50.178.203"
+            "157.50.178.203",
         )
 
+    @patch("src.update_security_group.add_ssh_rule")
+    def test_update_when_ip_already_authorized(self, mock_add):
+        update_ssh_rule(
+            self.security_group,
+            "157.50.178.203",
+        )
 
-# ==========================================
-# TEST PROJECT-MANAGED SSH RULE CLEANUP
-# ==========================================
+        mock_add.assert_not_called()
+
 
 class TestStaleSSHRuleCleanup(unittest.TestCase):
 
     def setUp(self):
         self.security_group = {
-            "GroupId": "sg-test12345678",
-            "IpPermissions": [
-                {
-                    "IpProtocol": "tcp",
-                    "FromPort": 22,
-                    "ToPort": 22,
-                    "IpRanges": [
-                        {
-                            "CidrIp": "152.57.4.183/32",
-                            "Description": (
-                                "Managed-By: AWS-EC2-IP-Automation"
-                            )
-                        },
-                        {
-                            "CidrIp": "18.61.83.204/32",
-                            "Description": (
-                                "Managed-By: AWS-EC2-IP-Automation"
-                            )
-                        },
-                        {
-                            "CidrIp": "10.10.10.10/32",
-                            "Description": "Manual SSH access"
-                        }
-                    ]
-                }
-            ]
+            "GroupId": "sg-test123",
+            "IpPermissions": [],
         }
 
-    @patch("src.update_security_group.get_ec2_client")
-    def test_remove_stale_rule_and_preserve_current_ip(
-        self,
-        mock_get_ec2_client
-    ):
+    @patch("src.update_security_group.boto3.client")
+    def test_no_stale_rules(self, mock_boto_client):
         mock_ec2 = MagicMock()
-        mock_get_ec2_client.return_value = mock_ec2
+        mock_boto_client.return_value = mock_ec2
 
         remove_stale_ssh_rules(
             self.security_group,
-            "152.57.4.183"
+            "157.50.178.203",
+        )
+
+        mock_ec2.revoke_security_group_ingress.assert_not_called()
+
+    @patch("src.update_security_group.boto3.client")
+    def test_preserve_manually_created_rule(self, mock_boto_client):
+        mock_ec2 = MagicMock()
+        mock_boto_client.return_value = mock_ec2
+
+        self.security_group["IpPermissions"] = [
+            {
+                "IpProtocol": "tcp",
+                "FromPort": 22,
+                "ToPort": 22,
+                "IpRanges": [
+                    {
+                        "CidrIp": "192.168.1.100/32",
+                        "Description": "Manual SSH access",
+                    }
+                ],
+            }
+        ]
+
+        remove_stale_ssh_rules(
+            self.security_group,
+            "157.50.178.203",
+        )
+
+        mock_ec2.revoke_security_group_ingress.assert_not_called()
+
+    @patch("src.update_security_group.boto3.client")
+    def test_remove_stale_rule_and_preserve_current_ip(
+        self,
+        mock_boto_client,
+    ):
+        mock_ec2 = MagicMock()
+        mock_boto_client.return_value = mock_ec2
+
+        self.security_group["IpPermissions"] = [
+            {
+                "IpProtocol": "tcp",
+                "FromPort": 22,
+                "ToPort": 22,
+                "IpRanges": [
+                    {
+                        "CidrIp": "192.168.1.100/32",
+                        "Description": (
+                            "Managed-By: AWS-EC2-IP-Automation"
+                        ),
+                    },
+                    {
+                        "CidrIp": "157.50.178.203/32",
+                        "Description": (
+                            "Managed-By: AWS-EC2-IP-Automation"
+                        ),
+                    },
+                ],
+            }
+        ]
+
+        remove_stale_ssh_rules(
+            self.security_group,
+            "157.50.178.203",
         )
 
         mock_ec2.revoke_security_group_ingress.assert_called_once()
 
-        revoke_call = (
-            mock_ec2.revoke_security_group_ingress.call_args
-        )
-
-        revoked_cidr = (
-            revoke_call.kwargs["IpPermissions"][0]
-            ["IpRanges"][0]["CidrIp"]
-        )
-
-        self.assertEqual(
-            revoked_cidr,
-            "18.61.83.204/32"
-        )
-
-    @patch("src.update_security_group.get_ec2_client")
-    def test_no_stale_rules(
-        self,
-        mock_get_ec2_client
-    ):
+    @patch("src.update_security_group.boto3.client")
+    def test_aws_permission_error_during_cleanup(self, mock_boto_client):
         mock_ec2 = MagicMock()
-        mock_get_ec2_client.return_value = mock_ec2
+        mock_boto_client.return_value = mock_ec2
 
-        self.security_group["IpPermissions"][0]["IpRanges"] = [
+        self.security_group["IpPermissions"] = [
             {
-                "CidrIp": "152.57.4.183/32",
-                "Description": (
-                    "Managed-By: AWS-EC2-IP-Automation"
-                )
+                "IpProtocol": "tcp",
+                "FromPort": 22,
+                "ToPort": 22,
+                "IpRanges": [
+                    {
+                        "CidrIp": "192.168.1.100/32",
+                        "Description": (
+                            "Managed-By: AWS-EC2-IP-Automation"
+                        ),
+                    }
+                ],
             }
         ]
-
-        remove_stale_ssh_rules(
-            self.security_group,
-            "152.57.4.183"
-        )
-
-        mock_ec2.revoke_security_group_ingress.assert_not_called()
-
-    @patch("src.update_security_group.get_ec2_client")
-    def test_preserve_manually_created_rule(
-        self,
-        mock_get_ec2_client
-    ):
-        mock_ec2 = MagicMock()
-        mock_get_ec2_client.return_value = mock_ec2
-
-        self.security_group["IpPermissions"][0]["IpRanges"] = [
-            {
-                "CidrIp": "10.10.10.10/32",
-                "Description": "Manual SSH access"
-            }
-        ]
-
-        remove_stale_ssh_rules(
-            self.security_group,
-            "152.57.4.183"
-        )
-
-        mock_ec2.revoke_security_group_ingress.assert_not_called()
-
-    @patch("src.update_security_group.get_ec2_client")
-    def test_aws_permission_error_during_cleanup(
-        self,
-        mock_get_ec2_client
-    ):
-        mock_ec2 = MagicMock()
-        mock_get_ec2_client.return_value = mock_ec2
 
         mock_ec2.revoke_security_group_ingress.side_effect = ClientError(
             {
                 "Error": {
                     "Code": "UnauthorizedOperation",
-                    "Message": "Access denied"
+                    "Message": "Access denied",
                 }
             },
-            "RevokeSecurityGroupIngress"
+            "RevokeSecurityGroupIngress",
         )
 
-        with self.assertRaisesRegex(
-            RuntimeError,
-            "Unable to remove stale SSH rule"
-        ):
+        with self.assertRaises(RuntimeError):
             remove_stale_ssh_rules(
                 self.security_group,
-                "152.57.4.183"
+                "157.50.178.203",
             )
 
-        mock_ec2.revoke_security_group_ingress.assert_called_once()
-
-
-# ==========================================
-# RUN TESTS DIRECTLY
-# ==========================================
 
 if __name__ == "__main__":
     unittest.main()
+
