@@ -50,7 +50,7 @@ aws-ec2-security-group-automation/
 ├── .github/workflows/python-tests.yml
 ├── scripts/
 │   ├── register_windows_task.ps1
-│   └── run_update_hidden.ps1
+│   └── run_update_hidden.py
 ├── src/
 │   ├── __init__.py
 │   ├── config_loader.py

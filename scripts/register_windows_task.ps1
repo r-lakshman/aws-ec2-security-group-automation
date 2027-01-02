@@ -6,13 +6,12 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$pythonPath = Join-Path $repoRoot ".venv\Scripts\python.exe"
-$runnerPath = Join-Path $PSScriptRoot "run_update_hidden.ps1"
-$powerShellPath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$pythonwPath = Join-Path $repoRoot ".venv\Scripts\pythonw.exe"
+$runnerPath = Join-Path $PSScriptRoot "run_update_hidden.py"
 $configPath = Join-Path $repoRoot "config.json"
 
-if (-not (Test-Path $pythonPath)) {
-    throw "Virtual environment Python not found at $pythonPath. Create .venv first."
+if (-not (Test-Path $pythonwPath)) {
+    throw "Virtual environment pythonw.exe not found at $pythonwPath. Create .venv first."
 }
 
 if (-not (Test-Path $runnerPath)) {
@@ -34,9 +33,9 @@ $eventQuery = @"
 "@
 
 $escapedUser = [System.Security.SecurityElement]::Escape($currentUser)
-$escapedPowerShell = [System.Security.SecurityElement]::Escape($powerShellPath)
+$escapedPythonw = [System.Security.SecurityElement]::Escape($pythonwPath)
 $escapedRepoRoot = [System.Security.SecurityElement]::Escape($repoRoot)
-$runnerArguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runnerPath`""
+$runnerArguments = "`"$runnerPath`""
 $escapedRunnerArguments = [System.Security.SecurityElement]::Escape($runnerArguments)
 $escapedEventQuery = [System.Security.SecurityElement]::Escape($eventQuery)
 $startBoundary = (Get-Date).AddMinutes(1).ToString("s")
@@ -85,7 +84,7 @@ $taskXml = @"
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>$escapedPowerShell</Command>
+      <Command>$escapedPythonw</Command>
       <Arguments>$escapedRunnerArguments</Arguments>
       <WorkingDirectory>$escapedRepoRoot</WorkingDirectory>
     </Exec>
