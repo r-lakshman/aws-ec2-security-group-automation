@@ -111,7 +111,7 @@ Linux:
 ```bash
 cp config.example.json config.json
 ```
-Set `aws_region` and `security_group_id` to the region and Security Group you intend to manage.
+Replace the example `aws_region` and `YOUR_SECURITY_GROUP_ID` with your real values, then save the copy as `config.json`. Keep `config.example.json` as the reusable template. The `_comment` field in the JSON example is informational and ignored by the loader.
 > **Note:** `config.json` is excluded via `.gitignore`—never commit it to GitHub.
 
 ### 5. Configure AWS credentials

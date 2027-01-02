@@ -1,4 +1,5 @@
 {
+    "_comment": "Copy this file to config.json, then replace the placeholders with your real AWS region and Security Group ID.",
     "aws_region": "ap-south-2",
     "security_group_id": "YOUR_SECURITY_GROUP_ID"
 }
