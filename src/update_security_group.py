@@ -61,6 +61,19 @@ def get_ec2_client():
 # PUBLIC IP DETECTION
 # ==================================================
 
+def validate_public_ipv4(address):
+    """Validate and return a globally routable IPv4 address."""
+
+    parsed_address = ipaddress.IPv4Address(address)
+
+    if not parsed_address.is_global:
+        raise ipaddress.AddressValueError(
+            "Address is not globally routable"
+        )
+
+    return str(parsed_address)
+
+
 def get_public_ip():
     """Detect the public IPv4 address using ipify."""
 
@@ -68,7 +81,7 @@ def get_public_ip():
         with urlopen("https://api.ipify.org", timeout=10) as response:
             public_ip = response.read().decode("utf-8").strip()
 
-        ipaddress.IPv4Address(public_ip)
+        public_ip = validate_public_ipv4(public_ip)
 
         logger.info("Detected public IPv4 address: %s", public_ip)
 
@@ -94,7 +107,7 @@ def get_ssh_client_ip():
     try:
         client_ip = ssh_connection.split()[0]
 
-        ipaddress.IPv4Address(client_ip)
+        client_ip = validate_public_ipv4(client_ip)
 
         logger.info("Detected SSH client IP: %s", client_ip)
 

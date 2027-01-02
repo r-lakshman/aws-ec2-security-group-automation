@@ -6,6 +6,7 @@ from botocore.exceptions import ClientError
 
 from src.update_security_group import (
     get_public_ip,
+    get_ssh_client_ip,
     get_security_group,
     check_ip_in_security_group,
     add_ssh_rule,
@@ -49,6 +50,42 @@ class TestPublicIPDetection(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             get_public_ip()
+
+    @patch("src.update_security_group.urlopen")
+    def test_get_public_ip_rejects_private_ip(self, mock_urlopen):
+        mock_response = MagicMock()
+        mock_response.read.return_value = b"10.0.0.1"
+
+        mock_urlopen.return_value.__enter__.return_value = mock_response
+
+        with self.assertRaises(RuntimeError):
+            get_public_ip()
+
+
+class TestSSHClientIPDetection(unittest.TestCase):
+
+    @patch.dict(
+        "src.update_security_group.os.environ",
+        {"SSH_CONNECTION": "157.50.178.203 10.0.0.1 22 1234"},
+        clear=True
+    )
+    def test_get_ssh_client_ip_accepts_public_ip(self):
+        from src.update_security_group import get_ssh_client_ip
+
+        self.assertEqual(
+            get_ssh_client_ip(),
+            "157.50.178.203"
+        )
+
+    @patch.dict(
+        "src.update_security_group.os.environ",
+        {"SSH_CONNECTION": "10.0.0.1 10.0.0.2 22 1234"},
+        clear=True
+    )
+    def test_get_ssh_client_ip_rejects_private_ip(self):
+        from src.update_security_group import get_ssh_client_ip
+
+        self.assertIsNone(get_ssh_client_ip())
 
 
 # ==========================================
