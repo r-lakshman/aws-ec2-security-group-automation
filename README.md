@@ -144,7 +144,23 @@ The task uses the repository's `.venv` Python and `config.json`, under the Windo
 python -c "from src.update_security_group import get_public_ip; print(get_public_ip())"
 ```
 
-The updater adds and verifies that `/32` rule, then removes older SSH rules carrying this project's management description. Manually created rules are preserved. To remove the task:
+The updater adds and verifies that `/32` rule, then removes older SSH rules carrying this project's management description. Manually created rules are preserved.
+
+#### Test after a network reconnect
+1. Stay signed into the Windows account that registered the task and keep the PC awake.
+2. Record the address detected by Python:
+   ```powershell
+   python -c "from src.update_security_group import get_public_ip; print(get_public_ip())"
+   ```
+3. Briefly disconnect and reconnect Wi-Fi or internet. Wait about 20 seconds for the network event; if it is not reported, the five-minute fallback will check later.
+4. Check the task result:
+   ```powershell
+   Get-ScheduledTaskInfo -TaskName "AWS EC2 Security Group IP Automation" |
+     Format-List LastRunTime, LastTaskResult, NextRunTime
+   ```
+   `LastTaskResult` of `0` indicates success. Verify the Security Group's inbound SSH rule matches Python's detected IP as `/32`. If the public IP did not change, the rule may remain unchanged.
+
+To remove the task:
 
 ```powershell
 Unregister-ScheduledTask -TaskName "AWS EC2 Security Group IP Automation" -Confirm:$false
