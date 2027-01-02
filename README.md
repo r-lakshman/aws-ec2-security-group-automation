@@ -148,17 +148,27 @@ The updater adds and verifies that `/32` rule, then removes older SSH rules carr
 
 #### Test after a network reconnect
 1. Stay signed into the Windows account that registered the task and keep the PC awake.
-2. Record the address detected by Python:
+2. Record the public IP detected by Python:
    ```powershell
    python -c "from src.update_security_group import get_public_ip; print(get_public_ip())"
    ```
-3. Briefly disconnect and reconnect Wi-Fi or internet. Wait about 20 seconds for the network event; if it is not reported, the five-minute fallback will check later.
-4. Check the task result:
+3. Disconnect this PC from Wi-Fi/internet briefly, then reconnect. Do not stop the EC2 instance. Wait about 20 seconds for the Windows network event; if it is not reported, the five-minute fallback will check later.
+4. Run the Python IP command again. This is the address the updater uses; a browser-based IP check can differ if it uses another network route.
+5. Check the task result:
    ```powershell
    Get-ScheduledTaskInfo -TaskName "AWS EC2 Security Group IP Automation" |
      Format-List LastRunTime, LastTaskResult, NextRunTime
    ```
-   `LastTaskResult` of `0` indicates success. Verify the Security Group's inbound SSH rule matches Python's detected IP as `/32`. If the public IP did not change, the rule may remain unchanged.
+   `LastTaskResult` of `0` indicates success. In the Security Group's inbound rules, verify TCP port 22 allows Python's detected IP as `/32`; the old automation-managed IP should be removed. If the public IP did not change, the rules may remain unchanged.
+
+#### Test SSH access to the instance
+After the Security Group allows the detected client IP, connect to the EC2 instance using its public IPv4 address or public DNS name:
+
+```powershell
+ssh -i "C:\path\to\your-key.pem" -p 22 ec2-user@EC2_PUBLIC_IP
+```
+
+Port 22 is the default, so `-p 22` is optional. Replace the key path and `EC2_PUBLIC_IP` with your values. Use the AMI's login name (`ec2-user` for Amazon Linux; `ubuntu` for Ubuntu). Keep the private key out of the repository.
 
 To remove the task:
 
