@@ -49,7 +49,8 @@ A Python-based automation project that manages SSH access in an Amazon EC2 Secur
 aws-ec2-security-group-automation/
 ├── .github/workflows/python-tests.yml
 ├── scripts/
-│   └── register_windows_task.ps1
+│   ├── register_windows_task.ps1
+│   └── run_update_hidden.ps1
 ├── src/
 │   ├── __init__.py
 │   ├── config_loader.py
@@ -137,7 +138,7 @@ The JSON config contains the AWS region and Security Group ID; it does not hold 
 .\scripts\register_windows_task.ps1
 ```
 
-The task uses the repository's `.venv` Python and `config.json`, under the Windows user who registers it. It waits 15 seconds after a network-connected event. Keep that user logged in, the PC awake and online, and their AWS credentials valid. The task detects the IP visible to Python; if browser and command-line requests use different VPN/proxy routes, the IPs can differ. Check the value with:
+The task uses the repository's `.venv` Python and `config.json`, under the Windows user who registers it. It launches hidden in the background and waits 15 seconds after a network-connected event. Keep that user logged in, the PC awake and online, and their AWS credentials valid. The task detects the IP visible to Python; if browser and command-line requests use different VPN/proxy routes, the IPs can differ. Check the value with:
 
 ```powershell
 python -c "from src.update_security_group import get_public_ip; print(get_public_ip())"
